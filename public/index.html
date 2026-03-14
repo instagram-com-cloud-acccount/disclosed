@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vulnerability Explorer - Live Feed</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap');
+
+body{
+font-family:'Plus Jakarta Sans',sans-serif;
+background:#020617;
+color:#f8fafc;
+}
+
+.glass-card{
+background:linear-gradient(145deg,rgba(30,41,59,.4)0%,rgba(15,23,42,.6)100%);
+backdrop-filter:blur(10px);
+border:1px solid rgba(255,255,255,.05);
+transition:all .4s cubic-bezier(.4,0,.2,1);
+opacity:0;
+transform:translateY(20px);
+}
+
+.glass-card.show{
+opacity:1;
+transform:translateY(0);
+}
+
+.glass-card:hover{
+transform:translateY(-6px);
+border-color:#3b82f6;
+box-shadow:0 15px 35px -10px rgba(59,130,246,.2);
+}
+
+.badge-base{
+padding:4px 12px;
+border-radius:8px;
+font-size:11px;
+font-weight:700;
+display:flex;
+align-items:center;
+text-transform:uppercase;
+letter-spacing:.05em;
+}
+
+.reward-active{
+background:rgba(34,197,94,.15);
+color:#4ade80;
+border:1px solid rgba(34,197,94,.3);
+}
+
+.severity-high{color:#fb7185;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);}
+.severity-medium{color:#fbbf24;background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);}
+.severity-low{color:#38bdf8;background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.2);}
+.severity-hidden{color:#64748b;background:rgba(100,116,139,.1);border:1px solid rgba(100,116,139,.1);}
+</style>
+</head>
+
+<body class="min-h-screen p-6">
+
+<div class="max-w-7xl mx-auto">
+
+<div class="mb-12 flex flex-col items-center">
+
+<h1 class="text-4xl font-extrabold mb-6 text-white tracking-tight">
+Vulnerability Explorer
+</h1>
+
+<div class="w-full max-w-xl relative">
+
+<input
+type="text"
+id="searchInput"
+class="w-full pl-12 pr-4 py-4 bg-slate-900 border border-slate-700 rounded-2xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-white transition-all shadow-2xl"
+placeholder="Cari kerentanan (xss, idor, rce)..."
+onkeypress="handleKeyPress(event)"
+>
+
+<i data-lucide="search"
+class="absolute left-4 top-4 text-slate-500 w-5 h-5"></i>
+
+<button
+onclick="performSearch()"
+class="absolute right-2 top-2 bottom-2 bg-blue-600 hover:bg-blue-500 text-white px-6 rounded-xl font-bold transition-all text-sm">
+Search
+</button>
+
+</div>
+
+<p id="searchStatus"
+class="mt-4 text-[10px] text-slate-500 font-bold uppercase tracking-[0.2em] animate-pulse">
+Auto-loading: IDOR Reports
+</p>
+
+</div>
+
+<div id="resultsGrid"
+class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+
+<div id="loader" class="hidden text-center py-20">
+<div class="w-10 h-10 border-4 border-blue-500/10 border-t-blue-500 rounded-full animate-spin mx-auto mb-4"></div>
+<p class="text-slate-500 text-xs tracking-widest uppercase">Fetching...</p>
+</div>
+
+</div>
+
+<script>
+
+document.addEventListener("DOMContentLoaded",()=>{
+lucide.createIcons()
+performSearch("idor")
+})
+
+async function performSearch(defaultQuery=null){
+
+const inputVal=document.getElementById("searchInput").value.trim()
+const query=defaultQuery||inputVal
+
+if(!query) return
+
+const grid=document.getElementById("resultsGrid")
+const loader=document.getElementById("loader")
+const statusText=document.getElementById("searchStatus")
+
+if(!defaultQuery){
+statusText.innerText=`Searching for: ${query}`
+statusText.classList.remove("animate-pulse")
+}
+
+grid.innerHTML=""
+loader.classList.remove("hidden")
+
+try{
+
+const response=await fetch(`/api/search?q=${encodeURIComponent(query)}`)
+const res=await response.json()
+
+loader.classList.add("hidden")
+
+res.data.forEach((item,index)=>{
+
+if(!item.url || item.title==="Hidden"){
+return
+}
+
+const titleText=item.title
+const summaryText=item.summary||""
+const idText=item.id||""
+const sevText=item.severity||"Hidden"
+
+const sevClass=getSevClass(sevText)
+
+let rewardElement=""
+if(item.reward){
+rewardElement=`
+<div class="badge-base reward-active">
+<i data-lucide="dollar-sign" class="w-3 h-3 mr-1"></i>
+$${item.reward.toLocaleString()}
+</div>`
+}
+
+let reporterElement=""
+if(item.reporter){
+reporterElement=`
+<span class="text-[11px] text-slate-500 font-medium italic">
+@${item.reporter}
+</span>`
+}
+
+let programElement=""
+if(item.program){
+programElement=`
+<div class="flex items-center text-[10px] text-slate-400 font-bold uppercase tracking-tight">
+<i data-lucide="target" class="w-3 h-3 mr-2 text-blue-500"></i>
+${item.program}
+</div>`
+}
+
+const card=`
+<div class="glass-card rounded-3xl p-6 flex flex-col justify-between h-full" style="transition-delay:${index*40}ms">
+
+<div>
+
+<div class="flex justify-between items-center mb-5">
+<span class="text-[10px] font-bold text-slate-600 tracking-widest uppercase">${idText}</span>
+
+<span class="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-tighter ${sevClass}">
+${sevText}
+</span>
+
+</div>
+
+<h3 class="text-md font-bold text-white mb-2 line-clamp-2">
+${titleText}
+</h3>
+
+<p class="text-xs text-slate-400 mb-6 line-clamp-3 leading-relaxed">
+${summaryText}
+</p>
+
+</div>
+
+<div class="space-y-4 pt-4 border-t border-slate-800/50">
+
+<div class="flex items-center justify-between">
+${reporterElement}
+${rewardElement}
+</div>
+
+${programElement}
+
+<a href="${item.url}" target="_blank"
+class="flex items-center justify-center w-full py-2.5 bg-slate-800 hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition-all gap-2 group">
+Open Report
+<i data-lucide="external-link"
+class="w-3 h-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"></i>
+</a>
+
+</div>
+
+</div>
+`
+
+grid.insertAdjacentHTML("beforeend",card)
+
+setTimeout(()=>{
+document.querySelectorAll(".glass-card").forEach(c=>c.classList.add("show"))
+},50)
+
+})
+
+lucide.createIcons()
+
+}catch(err){
+
+loader.innerHTML=`<p class="text-red-400 text-xs font-bold tracking-widest uppercase">
+API Connection Error
+</p>`
+
+}
+
+}
+
+function handleKeyPress(e){
+if(e.key==="Enter") performSearch()
+}
+
+function getSevClass(s){
+
+if(!s || s==="Hidden") return "severity-hidden"
+
+const val=s.toLowerCase()
+
+if(val.includes("high")||val.includes("crit")) return "severity-high"
+if(val.includes("med")) return "severity-medium"
+if(val.includes("low")) return "severity-low"
+
+return "severity-hidden"
+
+}
+
+</script>
+
+</body>
+</html>
